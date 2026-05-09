@@ -212,10 +212,14 @@ class Sampler(nn.Module):
             )
         else:
             backend = get_global_server_args().sampling_backend
+            # flashinfer's top-k/top-p/min-p kernels don't accept a per-row
+            # sampling_seed tensor, so when the caller has plumbed a seed and
+            # picked the flashinfer backend, fall back to the pytorch backend
+            # for this batch instead of crashing. Caller can avoid the per-call
+            # dispatch by setting `--sampling-backend pytorch` explicitly.
+            if backend == "flashinfer" and sampling_info.sampling_seed is not None:
+                backend = "pytorch"
             if backend == "flashinfer":
-                assert (
-                    sampling_info.sampling_seed is None
-                ), "Sampling seed is not supported for flashinfer backend"
                 if sampling_info.need_min_p_sampling:
                     probs = top_k_renorm_prob(probs, sampling_info.top_ks)
                     probs = top_p_renorm_prob(probs, sampling_info.top_ps)
